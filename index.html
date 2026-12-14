@@ -105,7 +105,7 @@
       margin-top: 10px;
     }
     .save-button { flex: 1; }
-    .delete-button { flex: 0 0 auto; }
+    .copy-button, .delete-button { flex: 0 0 auto; }
     .status {
       min-height: 18px;
       margin-top: 6px;
@@ -142,6 +142,7 @@
 
     <div class="bottom-actions">
       <button type="button" class="save-button" id="saveButton">下書き保存</button>
+      <button type="button" class="copy-button" id="copyButton" disabled>コピー</button>
       <button type="button" class="delete-button" id="deleteButton" hidden>削除</button>
     </div>
     <div class="status" id="status" aria-live="polite"></div>
@@ -161,6 +162,7 @@
       const draftSelect = document.getElementById('draftSelect');
       const newButton = document.getElementById('newButton');
       const saveButton = document.getElementById('saveButton');
+      const copyButton = document.getElementById('copyButton');
       const deleteButton = document.getElementById('deleteButton');
       const status = document.getElementById('status');
 
@@ -462,7 +464,55 @@
         return Number.isInteger(value) ? String(value) : value.toFixed(1);
       }
 
+      function copyWithSelection(value) {
+        if (typeof document.execCommand !== 'function') return false;
+
+        const active = document.activeElement;
+        const { selectionStart, selectionEnd, selectionDirection, scrollTop } = text;
+        // Use a temporary field so copying never changes the draft or its selection.
+        const field = document.createElement('textarea');
+        field.value = value;
+        field.readOnly = true;
+        field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;';
+        document.body.appendChild(field);
+        try {
+          field.focus({ preventScroll: true });
+          field.select();
+          field.setSelectionRange(0, value.length);
+          return document.execCommand('copy');
+        } catch (_) {
+          return false;
+        } finally {
+          field.remove();
+          if (active && typeof active.focus === 'function') active.focus({ preventScroll: true });
+          text.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+          text.scrollTop = scrollTop;
+        }
+      }
+
+      async function copyDraft() {
+        const value = text.value;
+        if (!value) return;
+
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(value);
+            setStatus('本文をコピーしました。');
+            return;
+          }
+        } catch (_) {
+          // Some browser views deny Clipboard API access; try the selection fallback.
+        }
+
+        if (copyWithSelection(value)) {
+          setStatus('本文をコピーしました。');
+        } else {
+          setStatus('コピーできませんでした。本文を選択してコピーしてください。', true);
+        }
+      }
+
       function updateCount() {
+        copyButton.disabled = text.value.length === 0;
         const weightedLength = getWeightedLength(text.value);
         const xEquivalent = weightedLength / 2;
 
@@ -482,6 +532,7 @@
       newButton.addEventListener('click', resetEditor);
       saveButton.addEventListener('click', saveDraft);
       deleteButton.addEventListener('click', deleteDraft);
+      copyButton.addEventListener('click', copyDraft);
 
       if (!storageEnabled) {
         saveButton.disabled = true;
